@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="TechniqueData" format=3 uid="uid://3uqn81vdkhen"]
+
+[ext_resource type="Script" uid="uid://diwohgq2rp10m" path="res://systems/hitbox/HitboxCue.gd" id="1_3w56c"]
+[ext_resource type="Script" uid="uid://dy1c4md32eh42" path="res://player/data/skilltree/AttackExecution.gd" id="2_mgox6"]
+[ext_resource type="Script" uid="uid://yucvqpka04di" path="res://player/data/skilltree/InputTechnique.gd" id="3_5hrlm"]
+[ext_resource type="Script" uid="uid://d3hn4h6f71qhs" path="res://player/data/skilltree/TechniqueData.gd" id="4_32e2i"]
+
+[sub_resource type="Resource" id="Resource_134i6"]
+script = ExtResource("2_mgox6")
+animation_set = "atk_hyouretsuzan"
+animation_name = &"hyouretsuzan"
+metadata/_custom_type_script = "uid://dy1c4md32eh42"
+
+[sub_resource type="Resource" id="Resource_kyklj"]
+script = ExtResource("3_5hrlm")
+action = "special_weapon"
+modifiers = Array[String](["move_down"])
+target_state = "Hyouretsuzan"
+metadata/_custom_type_script = "uid://yucvqpka04di"
+
+[resource]
+script = ExtResource("4_32e2i")
+input = SubResource("Resource_kyklj")
+damage_units = 4
+damage_type_id = &"ice"
+execution = SubResource("Resource_134i6")
+unlocked = true
+metadata/_custom_type_script = "uid://d3hn4h6f71qhs"
