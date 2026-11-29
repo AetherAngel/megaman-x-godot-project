@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="AttackExecution" format=3 uid="uid://1wc0g3xabk5c"]
+
+[ext_resource type="Script" uid="uid://diwohgq2rp10m" path="res://systems/hitbox/HitboxCue.gd" id="1_wn2xw"]
+[ext_resource type="Script" uid="uid://dy1c4md32eh42" path="res://player/data/skilltree/AttackExecution.gd" id="2_3ntp8"]
+[ext_resource type="Script" uid="uid://dlnumd7sjmamq" path="res://systems/damage/DamageProfile.gd" id="2_w6vuo"]
+[ext_resource type="Script" uid="uid://dyutx7vtwg61t" path="res://systems/hitbox/HitboxDef.gd" id="3_crfw2"]
+
+[sub_resource type="Resource" id="Resource_lhgev"]
+script = ExtResource("2_w6vuo")
+damage = 4.0
+damage_type_id = &"eletric"
+damage_tag = "eletric"
+metadata/_custom_type_script = "uid://dlnumd7sjmamq"
+
+[sub_resource type="Resource" id="Resource_efits"]
+script = ExtResource("3_crfw2")
+id = &"Raijingeki_HB"
+size = Vector2(26, 23)
+grow_per_frame = Vector2(6, -2)
+max_size = Vector2(60, 14)
+grow_anchor = Vector2(0, 0.5)
+offset = Vector2(40, 10)
+duration_frames = 9
+safety_timeout = 2.0
+profile = SubResource("Resource_lhgev")
+target_mask = 8
+metadata/_custom_type_script = "uid://dyutx7vtwg61t"
+
+[sub_resource type="Resource" id="Resource_p6ta0"]
+script = ExtResource("1_wn2xw")
+start_frame = 12
+hitbox = SubResource("Resource_efits")
+metadata/_custom_type_script = "uid://diwohgq2rp10m"
+
+[resource]
+script = ExtResource("2_3ntp8")
+animation_set = "atk_raijingeki"
+animation_name = &"raijingeki"
+cues = Array[ExtResource("1_wn2xw")]([SubResource("Resource_p6ta0")])
+metadata/_custom_type_script = "uid://dy1c4md32eh42"

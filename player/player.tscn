@@ -35,7 +35,10 @@
 [ext_resource type="Script" uid="uid://db5hsqhiowkdd" path="res://player/states/Victory.gd" id="25_art4l"]
 [ext_resource type="Resource" uid="uid://byku7bqf6svq1" path="res://player/states/data/intro_sequence_vsdata.tres" id="25_uw77l"]
 [ext_resource type="Resource" uid="uid://w8mc46ykf5rn" path="res://particlesystem/resources/FX/charge_fx_def.tres" id="27_rptt4"]
+[ext_resource type="Script" uid="uid://du4coxixjgxls" path="res://player/states/TechniqueState.gd" id="28_j55il"]
 [ext_resource type="Resource" uid="uid://0xjq4227ygvp" path="res://particlesystem/resources/FX/X_shot.tres" id="28_r7pn3"]
+[ext_resource type="Resource" uid="uid://dipo7qxkve62f" path="res://player/data/skilltree/zero techs/zero_techDT_Raijingeki.tres" id="29_hjies"]
+[ext_resource type="Resource" uid="uid://bpff221kfiuy4" path="res://player/data/skilltree/zero techs/zero_techDT_Ryuenjin.tres" id="30_hjies"]
 [ext_resource type="PackedScene" uid="uid://cp0uegv8h606y" path="res://ui/hud/HUD.tscn" id="35_ge24q"]
 [ext_resource type="Script" uid="uid://bde0hu0lhud8r" path="res://particlesystem/basis/FXComponent.gd" id="35_q28gw"]
 [ext_resource type="Script" uid="uid://6kruqvhdmijy" path="res://systems/hp/HPSystem.gd" id="36_ge24q"]
@@ -179,6 +182,16 @@ metadata/_custom_type_script = "uid://di1kk7rbaqxvl"
 
 [node name="Victory" type="Node" parent="StateMachine" unique_id=870998138]
 script = ExtResource("25_art4l")
+
+[node name="Raijingeki" type="Node" parent="StateMachine" unique_id=757698629]
+script = ExtResource("28_j55il")
+technique = ExtResource("29_hjies")
+metadata/_custom_type_script = "uid://du4coxixjgxls"
+
+[node name="Ryuenjin" type="Node" parent="StateMachine" unique_id=1329066436]
+script = ExtResource("28_j55il")
+technique = ExtResource("30_hjies")
+metadata/_custom_type_script = "uid://du4coxixjgxls"
 
 [node name="CanvasLayer (HUD)" type="CanvasLayer" parent="." unique_id=1650312114]
 

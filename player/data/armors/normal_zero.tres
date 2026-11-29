@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" uid="uid://ci333wojl8627" path="res://player/data/armors/ArmorData.gd" id="1_4qhym"]
 [ext_resource type="Script" uid="uid://d3hn4h6f71qhs" path="res://player/data/skilltree/TechniqueData.gd" id="1_kt12i"]
+[ext_resource type="Resource" uid="uid://dipo7qxkve62f" path="res://player/data/skilltree/zero techs/zero_techDT_Raijingeki.tres" id="3_hauw7"]
+[ext_resource type="Resource" uid="uid://bpff221kfiuy4" path="res://player/data/skilltree/zero techs/zero_techDT_Ryuenjin.tres" id="4_i5nmc"]
 [ext_resource type="Script" uid="uid://clbbtl2pobe8j" path="res://player/data/armors/ArmorLayer.gd" id="5_krq56"]
 
 [resource]
@@ -11,4 +13,5 @@ armor_name = "Normal Zero"
 has_air_dash = true
 has_double_jump = true
 can_wall_kick = true
+ground_techniques = Array[ExtResource("1_kt12i")]([ExtResource("3_hauw7"), ExtResource("4_i5nmc")])
 metadata/_custom_type_script = "uid://ci333wojl8627"

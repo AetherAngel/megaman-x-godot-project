@@ -23,11 +23,16 @@ extends Resource
 @export var input: InputTechnique
 
 @export_group("Outcome")
-## Dano base em unidades. Será consultado pelo hitbox quando implementado.
+## LEGADO (B12): não é lido por nada. O dano da técnica agora vem do DamageProfile da hitbox
+## (execution.cues[].hitbox.profile). Mantido só para não quebrar os .tres existentes.
 @export var damage_units: int = 1
-## Tipo elemental do dano. Use as constantes de DamageType.
-## &"fire", &"ice", &"electric", &"wind", &"contact"...
+## LEGADO (B12): não é lido por nada (ver damage_units). O tipo agora vem do DamageProfile.
 @export var damage_type_id: StringName = DamageType.CONTACT
+
+@export_group("Execution")
+## Como a técnica se executa: animação e hitboxes. Lido pelo TechniqueState (um nó por técnica
+## no StateMachine, com o nome igual ao input.target_state). Vazio = a técnica não faz nada.
+@export var execution: AttackExecution
 
 @export_group("Unlock")
 ## Técnicas bloqueadas por padrão. Desbloqueadas via progressão de jogo.

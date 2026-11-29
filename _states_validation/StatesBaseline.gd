@@ -58,8 +58,8 @@ const SNAP_EVERY: int = 10
 const TRACE_PREFIXES: Array[String] = ["EVT|", "ACT|", "END|", "DAT|"]
 const LOOPING_ANIMS: Array[String] = ["idle", "walk", "run", "fall", "hover"]
 const ALL_ANIMS: Array[String] = ["idle", "walk", "run", "fall", "hover", "jump", "jumptoidle",
-		"land", "dash", "airdash", "wallkick", "wallslide", "shoot", "equip", "attack1", "unequip"]
-const ACTIONS: Array[String] = ["move_left", "move_right", "jump", "shoot", "dash"]
+		"land", "dash", "airdash", "wallkick", "wallslide", "shoot", "equip", "attack1", "unequip", "technique"]
+const ACTIONS: Array[String] = ["move_left", "move_right", "jump", "shoot", "dash", "move_up", "move_down"]
 
 
 # ============================================================
@@ -166,6 +166,14 @@ class ScriptedIntent extends PlayerIntent:
 	func wants_special_weapon() -> bool: return special
 
 
+## Alvo falso da hitbox (B12): registra o que o HitBus entrega a take_damage(), como Boss/Enemy.
+class FakeTarget extends CharacterBody2D:
+	var received: Array[Dictionary] = []
+
+	func take_damage(value: float, inflicter: Node) -> void:
+		received.append({"value": value, "type": inflicter.get_damage_type_id(), "tag": inflicter.get_damage_tag()})
+
+
 # ============================================================
 # Estado do harness
 # ============================================================
@@ -192,6 +200,7 @@ var _drift_seen: Dictionary = {}           # (cenário|ação) já relatado, par
 var _focus_lost: int = 0                   # vezes em que a janela perdeu o foco durante a execução
 var _regressions: int = 0                  # regressões da comparação com o baseline (para o resultado geral)
 var _input_flips: int = 0                  # vezes em que o modo de input foi derrubado de fora (boot do jogo)
+var _baseline_missing: bool = false        # label != baseline e o states_baseline.txt não existe: a comparação NÃO foi feita
 
 
 func _ready() -> void:
@@ -321,16 +330,18 @@ func _make_character(char_id: String) -> PlayerCharacterData:
 	return c
 
 
-func _make_armor(flags: Dictionary) -> ArmorData:
+func _make_armor(flags: Dictionary, techniques: Array = []) -> ArmorData:
 	var a := ArmorData.new()
 	a.has_air_dash = bool(flags.get("air_dash", true))
 	a.has_double_jump = bool(flags.get("double_jump", false))
 	a.can_wall_kick = bool(flags.get("wall_kick", true))
+	for t in techniques:
+		a.ground_techniques.append(t)
 	return a
 
 
 ## Monta o FakePlayer com os States REAIS da player.tscn (exports já configurados na cena).
-func _build_player(char_id: String, armor_flags: Dictionary) -> FakePlayer:
+func _build_player(char_id: String, armor_flags: Dictionary, techniques: Array = [], tech_timeout: float = 3.0) -> FakePlayer:
 	var scene: PackedScene = load("res://player/player.tscn")
 	var real: Node = scene.instantiate()
 
@@ -398,6 +409,14 @@ func _build_player(char_id: String, armor_flags: Dictionary) -> FakePlayer:
 		sm.add_child(c)
 	real.free()
 
+	# B12: um TechniqueState por técnica, com o nome igual ao target_state (como o Daniel faz na player.tscn).
+	for t in techniques:
+		var node: Node = (load(TECH_PATH_STATE) as GDScript).new()
+		node.name = StringName((t as TechniqueData).input.target_state)
+		node.set("technique", t)
+		node.set("safety_timeout", tech_timeout)
+		sm.add_child(node)
+
 	# FX do Dash são dado de arte: troca por defs vazios (sem sprite_frames não spawnam nada).
 	var dash_node: Node = sm.get_node_or_null("Dash")
 	if dash_node:
@@ -408,7 +427,7 @@ func _build_player(char_id: String, armor_flags: Dictionary) -> FakePlayer:
 
 	p.sink = _sink
 	p.current_character = _make_character(char_id)
-	p.current_armor = _make_armor(armor_flags)
+	p.current_armor = _make_armor(armor_flags, techniques)
 	return p
 
 
@@ -500,7 +519,7 @@ func _sim(spec: Dictionary) -> FakePlayer:
 		_release(a)
 
 	_world = _new_world()
-	var h: FakePlayer = _build_player(char_id, spec.get("armor", {}))
+	var h: FakePlayer = _build_player(char_id, spec.get("armor", {}), spec.get("techniques", []), float(spec.get("tech_timeout", 3.0)))
 	_world.add_child(h)
 	h.global_position = Vector2(0.0, FLOOR_Y - FEET - height)
 
@@ -663,6 +682,35 @@ func _run_all() -> void:
 	await _scenario("NEW_intent_resolver_air_is_fall", "NEW", _intent_resolver.bind("scripted_air", 1.0, "", 40.0, ["Fall"]))
 	await _scenario("NEW_intent_land_interrupted_by_scripted_intent", "NEW", _intent_land_scripted)
 	await _scenario("NEW_intent_land_ignores_real_input_when_scripted", "NEW", _intent_land_ignores_real)
+
+	# -- Encerramento condicional (B11): o SaberUnequip nunca é obrigatório ------------------
+	if ResourceLoader.exists("res://player/states/RecoveryState.gd"):
+		await _scenario("NEW_unequip_no_intent_runs_fully", "NEW", _unequip_no_intent)
+		await _scenario("NEW_unequip_skipped_when_intent_at_combo_end", "NEW", _unequip_skipped)
+		await _scenario("NEW_unequip_interrupted_by_move", "NEW", _unequip_interrupted.bind("move", [[45, "press", "move_right"]], "Run"))
+		await _scenario("NEW_unequip_interrupted_by_jump", "NEW", _unequip_interrupted.bind("jump", [[45, "press", "jump"], [46, "release", "jump"]], "Jump"))
+		await _scenario("NEW_unequip_interrupted_by_dash", "NEW", _unequip_interrupted.bind("dash", [[45, "press", "dash"], [46, "release", "dash"]], "Dash"))
+		await _scenario("NEW_unequip_attack_intent_restarts_combo", "NEW", _unequip_restarts)
+		await _scenario("NEW_unequip_safety_timeout", "NEW", _unequip_timeout)
+	else:
+		print("STATES harness — nota: esta árvore é anterior ao B11 (sem RecoveryState); cenários NEW do SaberUnequip ignorados.")
+
+	# -- Técnicas (B12): o Raijingeki executa de verdade (animação + hitbox com DamageProfile) ----
+	if ResourceLoader.exists(TECH_PATH_STATE):
+		await _scenario("NEW_technique_starts_by_input", "NEW", _tech_starts)
+		await _scenario("NEW_technique_hitbox_only_at_cue_frame", "NEW", _tech_cue_frame)
+		await _scenario("NEW_technique_damage_matches_profile", "NEW", _tech_damage)
+		await _scenario("NEW_technique_mirror_facing_right", "NEW", _tech_mirror.bind(true))
+		await _scenario("NEW_technique_mirror_facing_left", "NEW", _tech_mirror.bind(false))
+		await _scenario("NEW_technique_not_cancelable_by_jump_and_dash", "NEW", _tech_not_cancelable)
+		await _scenario("NEW_technique_end_no_intent_returns_idle", "NEW", _tech_end_no_intent)
+		await _scenario("NEW_technique_end_with_intent_same_tick", "NEW", _tech_end_with_intent)
+		await _scenario("NEW_technique_hitbox_cleared_on_interrupt", "NEW", _tech_cleanup)
+		await _scenario("NEW_technique_never_becomes_another", "NEW", _tech_never_another)
+		await _scenario("NEW_technique_without_execution_is_harmless", "NEW", _tech_without_execution)
+		await _scenario("NEW_technique_safety_timeout", "NEW", _tech_safety_timeout)
+	else:
+		print("STATES harness — nota: esta árvore é anterior ao B12 (sem TechniqueState); cenários NEW das técnicas ignorados.")
 
 	await _scenario("CHK_determinism_a", "CHK", _spec_run.bind(_spec_idle_run_idle()))
 	await _scenario("CHK_determinism_b", "CHK", _spec_run.bind(_spec_idle_run_idle()))
@@ -863,6 +911,294 @@ func _intent_land_ignores_real() -> void:
 	_expect("NEW_intent/land_ignores_real/animation_plays_fully", _tl_ticks_in("Land") >= ANIM_TICKS - 4, "Land durou %d ticks" % _tl_ticks_in("Land"))
 
 
+## Quantas vezes o cenário ENTROU em `state` (linha do tempo observada).
+func _tl_count(state: String) -> int:
+	var n: int = 0
+	for e in _tl:
+		if e[1] == state:
+			n += 1
+	return n
+
+
+## Zero ataca no tick 5 (SaberAttack ~6, fim do combo ~36, SaberUnequip ~37 a ~67 no modelo do harness).
+func _zero_attack_events(extra: Array) -> Array:
+	var ev: Array = [[5, "press", "shoot"], [6, "release", "shoot"]]
+	ev.append_array(extra)
+	return ev
+
+
+## Sem nenhuma intenção, o combo termina e a recuperação (SaberUnequip) toca inteira e passa o controle.
+func _unequip_no_intent() -> void:
+	await _sim({"char": "Zero", "ticks": 110, "events": _zero_attack_events([])})
+	_expect("NEW_unequip/no_intent/attack_then_unequip", _tl_has("SaberAttack") and _tl_has("SaberUnequip"), str(_tl))
+	_expect("NEW_unequip/no_intent/animation_plays_fully", _tl_ticks_in("SaberUnequip") >= ANIM_TICKS - 4 and _tl_ticks_in("SaberUnequip") <= ANIM_TICKS + 8, "SaberUnequip durou %d ticks" % _tl_ticks_in("SaberUnequip"))
+	_expect("NEW_unequip/no_intent/ends_in_idle", _tl_final() == "Idle", "estado final=%s" % _tl_final())
+
+
+## Com intenção NO FIM do combo (direção mantida), o SaberUnequip é ignorado por completo.
+func _unequip_skipped() -> void:
+	await _sim({"char": "Zero", "ticks": 90, "events": _zero_attack_events([[20, "press", "move_right"]])})
+	_expect("NEW_unequip/skipped/never_enters_unequip", not _tl_has("SaberUnequip"), str(_tl))
+	_expect("NEW_unequip/skipped/reaches_run", _tl_has("Run"), str(_tl))
+
+
+## Intenção DURANTE o SaberUnequip: ele é interrompido e o estado compatível assume já.
+func _unequip_interrupted(case_id: String, extra: Array, expect_state: String) -> void:
+	await _sim({"char": "Zero", "ticks": 90, "events": _zero_attack_events(extra)})
+	_expect("NEW_unequip/%s/unequip_started_first" % case_id, _tl_has("SaberUnequip"), str(_tl))
+	_expect("NEW_unequip/%s/is_interrupted" % case_id, _tl_ticks_in("SaberUnequip") <= 14, "SaberUnequip durou %d ticks (a intenção veio no tick 45)" % _tl_ticks_in("SaberUnequip"))
+	_expect("NEW_unequip/%s/reaches_%s" % [case_id, expect_state], _tl_has(expect_state), str(_tl))
+
+
+## Um ataque durante a recuperação é uma intenção como as outras: o contexto assume e o ataque recomeça.
+func _unequip_restarts() -> void:
+	await _sim({"char": "Zero", "ticks": 100, "events": _zero_attack_events([[45, "press", "shoot"], [46, "release", "shoot"]])})
+	_expect("NEW_unequip/attack_restarts/second_attack", _tl_count("SaberAttack") >= 2, str(_tl))
+	_expect("NEW_unequip/attack_restarts/unequip_interrupted", _tl_ticks_in("SaberUnequip") <= 14, "SaberUnequip durou %d ticks" % _tl_ticks_in("SaberUnequip"))
+
+
+## Trava de segurança: animação de recuperação em loop não prende o jogador.
+func _unequip_timeout() -> void:
+	await _sim({"char": "Zero", "ticks": 150, "events": _zero_attack_events([]),
+		"setup": func(h: FakePlayer) -> void: h.sprite.sprite_frames.set_animation_loop("unequip", true)})
+	var limit: int = int(1.0 * Engine.physics_ticks_per_second)
+	_expect("NEW_unequip/safety_timeout/leaves_at_limit", _tl_ticks_in("SaberUnequip") >= limit - 3 and _tl_ticks_in("SaberUnequip") <= limit + 6, "SaberUnequip durou %d ticks (limite=%d)" % [_tl_ticks_in("SaberUnequip"), limit])
+	_expect("NEW_unequip/safety_timeout/ends_in_idle", _tl_final() == "Idle", "estado final=%s" % _tl_final())
+
+
+# ============================================================
+# Técnicas (B12): TechniqueState + AttackExecution + HitboxCue
+# ============================================================
+# Dado SINTÉTICO (sem arte): a técnica A é "Cima + ataque" (state Raijingeki), a B é "Baixo + ataque"
+# (state TechniqueB). A hitbox é um retângulo à frente (offset 30) que acerta a layer 8 (enemy).
+# Os frames do sprite falso NÃO andam sozinhos: os cenários os movem à mão (h.sprite.frame = N).
+# Os Resources novos são criados por load()/set() para o harness continuar rodando em árvores
+# anteriores ao B12 (os cenários são pulados lá, ver _run_all).
+
+const TECH_STATE_A: String = "Raijingeki"
+const TECH_STATE_B: String = "TechniqueB"
+const TECH_ANIM: StringName = &"technique"
+const TECH_SET: String = "technique_set"
+const TECH_DAMAGE: float = 12.5
+const TECH_PATH_STATE: String = "res://player/states/TechniqueState.gd"
+const TECH_PATH_EXEC: String = "res://player/data/skilltree/AttackExecution.gd"
+const TECH_PATH_CUE: String = "res://systems/hitbox/HitboxCue.gd"
+
+
+## Alvo falso na layer 8 (enemy): registra o que o HitBus entrega a take_damage().
+func _tech_target(pos: Vector2) -> FakeTarget:
+	var b := FakeTarget.new()
+	b.collision_layer = 8
+	b.collision_mask = 0
+	b.position = pos
+	var col := CollisionShape2D.new()
+	var shp := RectangleShape2D.new()
+	shp.size = Vector2(16.0, 16.0)
+	col.shape = shp
+	b.add_child(col)
+	_world.add_child(b)
+	return b
+
+
+## Hitbox sintética: 24x16 px, a 30 px à frente do pivô, dano e tipo conhecidos, acerta a layer 8.
+func _tech_hitbox(duration: int) -> HitboxDef:
+	var d := HitboxDef.new()
+	d.size = Vector2(24.0, 16.0)
+	d.offset = Vector2(30.0, 0.0)
+	d.duration_frames = duration
+	d.target_mask = 8
+	var p := DamageProfile.new()
+	p.damage = TECH_DAMAGE
+	p.damage_type_id = &"electric"
+	p.damage_tag = "electric"
+	d.profile = p
+	return d
+
+
+## Uma técnica: input "ataque + modifiers" e, opcionalmente, a execução (animação + cues).
+func _make_tech(state_name: String, modifiers: Array, cue_frames: Array, with_execution: bool = true) -> TechniqueData:
+	var data := TechniqueData.new()
+	var inp := InputTechnique.new()
+	inp.action = "shoot"
+	inp.modifiers.assign(modifiers)
+	inp.target_state = state_name
+	data.input = inp
+	data.unlocked = true
+	if with_execution:
+		var ex: Resource = (load(TECH_PATH_EXEC) as GDScript).new()
+		ex.set("animation_set", TECH_SET)
+		ex.set("animation_name", TECH_ANIM)
+		var cues: Array = ex.get("cues")
+		for f in cue_frames:
+			var cue: Resource = (load(TECH_PATH_CUE) as GDScript).new()
+			cue.set("start_frame", int(f))
+			cue.set("hitbox", _tech_hitbox(0))   # 0 = vive até alguém limpar (exit, troca de animação)
+			cues.append(cue)
+		data.set("execution", ex)
+	return data
+
+
+## Aperta a técnica no tick `at` (modifier mantido por 3 ticks): o input do tick N vale no passo N+1.
+func _tech_press(at: int, modifier: String = "move_up") -> Array:
+	return [[at, "press", modifier], [at, "press", "shoot"], [at + 1, "release", "shoot"], [at + 3, "release", modifier]]
+
+
+## Spec base das técnicas: Zero (saber), 80 ticks, técnica A com 1 cue no quadro 0. `extra` sobrescreve.
+func _tech_spec(extra: Dictionary) -> Dictionary:
+	var spec: Dictionary = {"char": "Zero", "ticks": 80, "techniques": [_make_tech(TECH_STATE_A, ["move_up"], [0])]}
+	spec.merge(extra, true)
+	return spec
+
+
+func _find_line(fragment: String) -> String:
+	for l in _groups[_sid]["lines"]:
+		if String(l).contains(fragment):
+			return String(l)
+	return ""
+
+
+func _tech_hits(out: Dictionary, key: String) -> int:
+	return (out[key] as FakeTarget).received.size() if out.has(key) else -1
+
+
+## A técnica começa pelo input, toca a animação da execução e o visual automático não a sobrescreve.
+func _tech_starts() -> void:
+	var out: Dictionary = {}
+	var ev: Array = _tech_press(5)
+	ev.append([12, "do", func(h: FakePlayer) -> void:
+		out["state"] = h.state_machine.current_state_name
+		out["anim"] = String(h.sprite.animation)])
+	await _sim(_tech_spec({"events": ev}))
+	_expect("NEW_technique/starts/enters_the_technique_state", _tl_has(TECH_STATE_A) and String(out.get("state", "")) == TECH_STATE_A, str(_tl))
+	_expect("NEW_technique/starts/plays_the_execution_animation", String(out.get("anim", "")) == String(TECH_ANIM) and _find_line("player.change_animation_set|action=%s" % TECH_SET) != "", str(out))
+	_expect("NEW_technique/starts/no_automatic_visual_over_it", _find_line("vl.play_state|name=%s" % TECH_STATE_A) == "", _find_line("vl.play_state|name=%s" % TECH_STATE_A))
+
+
+## A hitbox só nasce quando o sprite chega ao quadro do cue (aqui, o quadro 2).
+func _tech_cue_frame() -> void:
+	var out: Dictionary = {}     # só números: vai para o transcript (um nó aí traria o instance id, que muda a cada execução)
+	var tgt: Dictionary = {}
+	var ev: Array = _tech_press(5)
+	ev.append([12, "do", func(h: FakePlayer) -> void: out["early"] = HitboxArea.count_active(h)])
+	ev.append([14, "do", func(h: FakePlayer) -> void: h.sprite.frame = 1])
+	ev.append([18, "do", func(h: FakePlayer) -> void: out["frame1"] = HitboxArea.count_active(h)])
+	ev.append([20, "do", func(h: FakePlayer) -> void: h.sprite.frame = 2])
+	ev.append([28, "do", func(h: FakePlayer) -> void: out["frame2"] = HitboxArea.count_active(h)])
+	await _sim(_tech_spec({"events": ev,
+		"techniques": [_make_tech(TECH_STATE_A, ["move_up"], [2])],
+		"setup": func(_h: FakePlayer) -> void: tgt["t"] = _tech_target(Vector2(30.0, 178.0))}))
+	_expect("NEW_technique/cue_frame/no_hitbox_before_the_frame", int(out.get("early", -1)) == 0 and int(out.get("frame1", -1)) == 0, str(out))
+	_expect("NEW_technique/cue_frame/hitbox_at_the_frame", int(out.get("frame2", -1)) == 1, str(out))
+	_expect("NEW_technique/cue_frame/target_hit_once", _tech_hits(tgt, "t") == 1, "hits=%d" % _tech_hits(tgt, "t"))
+
+
+## O dano que chega ao alvo é exatamente o DamageProfile da hitbox (valor, tipo e tag).
+func _tech_damage() -> void:
+	var out: Dictionary = {}
+	await _sim(_tech_spec({"events": _tech_press(5),
+		"setup": func(_h: FakePlayer) -> void: out["t"] = _tech_target(Vector2(30.0, 178.0))}))
+	var t: FakeTarget = out["t"]
+	_expect("NEW_technique/damage/one_hit_per_hitbox", t.received.size() == 1, "hits=%d" % t.received.size())
+	if t.received.size() == 1:
+		var r: Dictionary = t.received[0]
+		_expect("NEW_technique/damage/matches_the_profile", is_equal_approx(float(r["value"]), TECH_DAMAGE) and r["type"] == &"electric" and r["tag"] == "electric", str(r))
+
+
+## O espelhamento segue o facing do dono: o alvo do lado em que ele olha é acertado; o outro, não.
+func _tech_mirror(facing_right: bool) -> void:
+	var out: Dictionary = {}
+	await _sim(_tech_spec({"events": _tech_press(5),
+		"setup": func(h: FakePlayer) -> void:
+			h.facing_right = facing_right
+			out["right"] = _tech_target(Vector2(30.0, 178.0))
+			out["left"] = _tech_target(Vector2(-30.0, 178.0))}))
+	var side: String = "right" if facing_right else "left"
+	var other: String = "left" if facing_right else "right"
+	_expect("NEW_technique/mirror/%s/target_in_front_is_hit" % side, _tech_hits(out, side) == 1, "hits=%d" % _tech_hits(out, side))
+	_expect("NEW_technique/mirror/%s/target_behind_is_not_hit" % side, _tech_hits(out, other) == 0, "hits=%d" % _tech_hits(out, other))
+
+
+## Não cancelável: pulo e dash apertados durante a técnica não a interrompem.
+func _tech_not_cancelable() -> void:
+	var ev: Array = _tech_press(5)
+	ev.append_array([[14, "press", "jump"], [15, "release", "jump"], [20, "press", "dash"], [21, "release", "dash"]])
+	await _sim(_tech_spec({"events": ev}))
+	_expect("NEW_technique/not_cancelable/jump_and_dash_do_not_interrupt", not _tl_has("Jump") and not _tl_has("Dash"), str(_tl))
+	_expect("NEW_technique/not_cancelable/runs_the_whole_animation", _tl_ticks_in(TECH_STATE_A) >= ANIM_TICKS - 4, "durou %d ticks" % _tl_ticks_in(TECH_STATE_A))
+
+
+## Sem intenção no fim: a técnica termina sozinha e retoma a movimentação (Idle).
+func _tech_end_no_intent() -> void:
+	await _sim(_tech_spec({"events": _tech_press(5)}))
+	var n: int = _tl_ticks_in(TECH_STATE_A)
+	_expect("NEW_technique/end_no_intent/animation_plays_fully", n >= ANIM_TICKS - 4 and n <= ANIM_TICKS + 8, "durou %d ticks" % n)
+	_expect("NEW_technique/end_no_intent/returns_to_idle", _tl_final() == "Idle", str(_tl))
+
+
+## Com intenção (direção mantida) a técnica NÃO é cortada nem tira o corpo do lugar; ao terminar,
+## o contexto assume NO MESMO tick: o Run já aparece com a velocidade de corrida (Run.update rodou).
+func _tech_end_with_intent() -> void:
+	var out: Dictionary = {}
+	var ev: Array = [[2, "press", "move_right"]]
+	ev.append_array(_tech_press(10))
+	ev.append([15, "do", func(h: FakePlayer) -> void: out["px_a"] = h.global_position.x])
+	ev.append([30, "do", func(h: FakePlayer) -> void: out["px_b"] = h.global_position.x])
+	await _sim(_tech_spec({"ticks": 90, "events": ev}))
+	var n: int = _tl_ticks_in(TECH_STATE_A)
+	_expect("NEW_technique/end_with_intent/direction_does_not_cut_it", n >= ANIM_TICKS - 4 and n <= ANIM_TICKS + 8, "durou %d ticks" % n)
+	_expect("NEW_technique/end_with_intent/body_stays_put", is_equal_approx(float(out.get("px_a", -1.0)), float(out.get("px_b", -2.0))), str(out))
+	_expect("NEW_technique/end_with_intent/hands_over_directly_to_run", _tl_final() == "Run" and _tl_count("Idle") == 1, str(_tl))
+	var line: String = _find_line("state=Run|prev=%s" % TECH_STATE_A)
+	_expect("NEW_technique/end_with_intent/same_tick_handover", line.contains("vx=180.000"), line)
+
+
+## A hitbox some junto com a técnica: interrompida de fora (como um Hurt), nada fica órfão.
+func _tech_cleanup() -> void:
+	var out: Dictionary = {}
+	var ev: Array = _tech_press(5)
+	ev.append([14, "do", func(h: FakePlayer) -> void:
+		out["before"] = HitboxArea.count_active(h)
+		h.state_machine.change_state("Idle")
+		out["after"] = HitboxArea.count_active(h)])
+	ev.append([20, "do", func(h: FakePlayer) -> void:
+		var kids: int = 0
+		for c in h.get_children():
+			if c is HitboxArea:
+				kids += 1
+		out["kids"] = kids])
+	await _sim(_tech_spec({"events": ev}))
+	_expect("NEW_technique/cleanup/hitbox_was_alive_before", int(out.get("before", -1)) == 1, str(out))
+	_expect("NEW_technique/cleanup/no_hitbox_right_after_exit", int(out.get("after", -1)) == 0, str(out))
+	_expect("NEW_technique/cleanup/no_node_left", int(out.get("kids", -1)) == 0, str(out))
+
+
+## Uma técnica nunca vira outra: com dois States de técnica na cena, a B termina na B
+## (a armadilha antiga do Idle mandava QUALQUER técnica para o Raijingeki).
+func _tech_never_another() -> void:
+	await _sim(_tech_spec({"events": _tech_press(5, "move_down"),
+		"techniques": [_make_tech(TECH_STATE_A, ["move_up"], [0]), _make_tech(TECH_STATE_B, ["move_down"], [0])]}))
+	_expect("NEW_technique/never_another/b_reaches_b", _tl_has(TECH_STATE_B), str(_tl))
+	_expect("NEW_technique/never_another/a_is_never_entered", not _tl_has(TECH_STATE_A), str(_tl))
+
+
+## Dado incompleto (técnica sem execution): não prende o jogador, não cria hitbox, não quebra.
+func _tech_without_execution() -> void:
+	var h: FakePlayer = await _sim(_tech_spec({"ticks": 40, "events": _tech_press(5),
+		"techniques": [_make_tech(TECH_STATE_A, ["move_up"], [], false)]}))
+	_expect("NEW_technique/no_execution/does_not_trap_the_player", _tl_has(TECH_STATE_A) and _tl_ticks_in(TECH_STATE_A) <= 3 and _tl_final() == "Idle", str(_tl))
+	_expect("NEW_technique/no_execution/no_hitbox", HitboxArea.count_active(h) == 0)
+
+
+## Trava de segurança: animação em loop (nunca termina) não prende o jogador.
+func _tech_safety_timeout() -> void:
+	await _sim(_tech_spec({"ticks": 160, "events": _tech_press(5), "tech_timeout": 1.0,
+		"setup": func(h: FakePlayer) -> void: h.sprite.sprite_frames.set_animation_loop(String(TECH_ANIM), true)}))
+	var limit: int = int(1.0 * Engine.physics_ticks_per_second)
+	var n: int = _tl_ticks_in(TECH_STATE_A)
+	_expect("NEW_technique/safety_timeout/leaves_at_limit", n >= limit - 3 and n <= limit + 6, "durou %d ticks (limite=%d)" % [n, limit])
+	_expect("NEW_technique/safety_timeout/ends_in_idle", _tl_final() == "Idle", str(_tl))
+
+
 func _spec_idle_run_idle() -> Dictionary:
 	return {"ticks": 120, "events": [[5, "press", "move_right"], [45, "release", "move_right"]]}
 
@@ -901,9 +1237,12 @@ func _reg_data_graph() -> void:
 func _chk_harness() -> void:
 	# Cada transição abaixo tem que ter sido OBSERVADA em algum cenário, senão o baseline
 	# estaria protegendo menos do que promete.
-	for pair in ["Idle>Run", "Run>Idle", "Fall>Land", "Land>Idle", "Land>Run", "Idle>Jump", "Jump>Fall",
+	var pairs: Array[String] = ["Idle>Run", "Run>Idle", "Fall>Land", "Land>Idle", "Land>Run", "Idle>Jump", "Jump>Fall",
 			"Idle>Dash", "Dash>Idle", "Dash>Run", "Dash>Jump", "Jump>AirDash", "Fall>AirDash", "AirDash>Fall",
-			"Dash>AirDash", "Jump>Hover", "Idle>SaberAttack"]:
+			"Dash>AirDash", "Jump>Hover", "Idle>SaberAttack"]
+	if ResourceLoader.exists(TECH_PATH_STATE):
+		pairs.append_array(["Idle>Raijingeki", "Raijingeki>Idle", "Run>Raijingeki", "Raijingeki>Run", "Idle>TechniqueB"])
+	for pair in pairs:
 		_expect("CHK/transition_observed/%s" % pair, _seen.has(pair))
 
 	# Mesmo cenário duas vezes tem que dar transcript idêntico (sem sorteio nem relógio).
@@ -958,6 +1297,8 @@ func _finish() -> void:
 	# Uma linha só, que considera TUDO: interferência, asserts (CHK e NEW) e comparação com o baseline.
 	if not _drift.is_empty():
 		print("STATES harness — RESULTADO GERAL: INVÁLIDO — entrada externa interferiu; os números acima NÃO valem. Rode de novo sem tocar no teclado, mouse ou controle e sem trocar de janela.")
+	elif _baseline_missing:
+		print("STATES harness — RESULTADO GERAL: FALHOU — sem states_baseline.txt a comparação de regressão NÃO foi feita (o OK seria falso). Copie o baseline para a pasta do user:// e rode de novo.")
 	elif _fail == 0 and _regressions == 0:
 		print("STATES harness — RESULTADO GERAL: OK")
 	else:
@@ -976,6 +1317,7 @@ func _compare_with_baseline() -> void:
 	var bpath := "user://states_%s.txt" % BASELINE_LABEL
 	if not FileAccess.file_exists(bpath):
 		print("STATES harness — sem baseline em %s (rode primeiro com label = baseline)." % ProjectSettings.globalize_path(bpath))
+		_baseline_missing = true
 		return
 	var base := _parse_groups(FileAccess.get_file_as_string(bpath))
 	# O label é o nome do LOTE (ex.: a4b), não o nome do arquivo de esperado: aceita os dois.

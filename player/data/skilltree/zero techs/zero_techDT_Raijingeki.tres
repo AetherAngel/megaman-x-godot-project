@@ -1,11 +1,15 @@
 [gd_resource type="Resource" script_class="TechniqueData" format=3 uid="uid://dipo7qxkve62f"]
 
 [ext_resource type="Resource" uid="uid://beq1wxd8khc3d" path="res://player/data/skilltree/zero techs/zero_tech_raijingeki.tres" id="1_fxmef"]
+[ext_resource type="Resource" uid="uid://1wc0g3xabk5c" path="res://player/data/skilltree/zero techs/AtkExecution/Zero_Raijingeki_ATKExe.tres" id="1_o2706"]
 [ext_resource type="Script" uid="uid://d3hn4h6f71qhs" path="res://player/data/skilltree/TechniqueData.gd" id="2_o2706"]
 
 [resource]
 script = ExtResource("2_o2706")
 input = ExtResource("1_fxmef")
+damage_units = 4
+damage_type_id = &"eletric"
+execution = ExtResource("1_o2706")
 unlocked = true
 Tech_ID = "raijingeki"
 metadata/_custom_type_script = "uid://d3hn4h6f71qhs"
