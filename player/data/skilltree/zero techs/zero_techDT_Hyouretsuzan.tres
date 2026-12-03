@@ -1,14 +1,39 @@
 [gd_resource type="Resource" script_class="TechniqueData" format=3 uid="uid://3uqn81vdkhen"]
 
 [ext_resource type="Script" uid="uid://diwohgq2rp10m" path="res://systems/hitbox/HitboxCue.gd" id="1_3w56c"]
+[ext_resource type="Script" uid="uid://dyutx7vtwg61t" path="res://systems/hitbox/HitboxDef.gd" id="2_5hrlm"]
+[ext_resource type="Script" uid="uid://dlnumd7sjmamq" path="res://systems/damage/DamageProfile.gd" id="2_32e2i"]
 [ext_resource type="Script" uid="uid://dy1c4md32eh42" path="res://player/data/skilltree/AttackExecution.gd" id="2_mgox6"]
 [ext_resource type="Script" uid="uid://yucvqpka04di" path="res://player/data/skilltree/InputTechnique.gd" id="3_5hrlm"]
 [ext_resource type="Script" uid="uid://d3hn4h6f71qhs" path="res://player/data/skilltree/TechniqueData.gd" id="4_32e2i"]
+
+[sub_resource type="Resource" id="Resource_p13pb"]
+script = ExtResource("2_32e2i")
+damage = 6.0
+damage_type_id = &"ice"
+damage_tag = "ice"
+metadata/_custom_type_script = "uid://dlnumd7sjmamq"
+
+[sub_resource type="Resource" id="Resource_32e2i"]
+script = ExtResource("2_5hrlm")
+id = &"HT_zero"
+size = Vector2(16, 24)
+offset = Vector2(20, 16)
+profile = SubResource("Resource_p13pb")
+target_mask = 8
+metadata/_custom_type_script = "uid://dyutx7vtwg61t"
+
+[sub_resource type="Resource" id="Resource_uqoxu"]
+script = ExtResource("1_3w56c")
+start_frame = 1
+hitbox = SubResource("Resource_32e2i")
+metadata/_custom_type_script = "uid://diwohgq2rp10m"
 
 [sub_resource type="Resource" id="Resource_134i6"]
 script = ExtResource("2_mgox6")
 animation_set = "atk_hyouretsuzan"
 animation_name = &"hyouretsuzan"
+cues = Array[ExtResource("1_3w56c")]([SubResource("Resource_uqoxu")])
 metadata/_custom_type_script = "uid://dy1c4md32eh42"
 
 [sub_resource type="Resource" id="Resource_kyklj"]
@@ -25,4 +50,7 @@ damage_units = 4
 damage_type_id = &"ice"
 execution = SubResource("Resource_134i6")
 unlocked = true
+sfx_name = "crystal_effect"
+sfx_volume = -10.0
+sfx_pitch = 1.1
 metadata/_custom_type_script = "uid://d3hn4h6f71qhs"

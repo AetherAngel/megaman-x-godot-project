@@ -14,6 +14,9 @@ var dash_jump_eligible: bool = false
 var last_state_was_dash: bool = false
 var came_from_jump: bool = false
 var can_double_jump: bool = false
+## Quantos pulos aéreos já foram usados neste voo. É a marca confiável de "estou no segundo pulo":
+## can_double_jump == false não serve, porque numa armadura sem double jump ele já nasce falso.
+var air_jumps_used: int = 0
 var can_air_dash: bool = true
 var can_control: bool = true
 var wall_slide_cancelled: bool = false
@@ -75,6 +78,18 @@ var bsarmrpath: String = "res://player/data/armors/"
 # ============================================================
 # READY
 # ============================================================
+
+## O pulo aéreo foi usado agora: gasta a disponibilidade e marca o voo (Jump e Fall chamam isto).
+func consume_air_jump() -> void:
+	can_double_jump = false
+	air_jumps_used += 1
+
+
+## O pulo aéreo foi re-armado (pousou ou, no Zero, encostou na parede): zera a marca junto.
+func restore_air_jump(available: bool) -> void:
+	can_double_jump = available
+	air_jumps_used = 0
+
 
 func _ready() -> void:
 	sprite.position = Vector2.ZERO

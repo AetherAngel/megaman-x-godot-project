@@ -8,8 +8,8 @@
 [sub_resource type="Resource" id="Resource_lhgev"]
 script = ExtResource("2_w6vuo")
 damage = 4.0
-damage_type_id = &"eletric"
-damage_tag = "eletric"
+damage_type_id = &"electric"
+damage_tag = "electric"
 metadata/_custom_type_script = "uid://dlnumd7sjmamq"
 
 [sub_resource type="Resource" id="Resource_efits"]

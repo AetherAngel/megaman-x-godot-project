@@ -8,7 +8,7 @@ func _on_recovery_enter() -> void:
 	player.wall_slide_cooldown = 0.0
 	player.wall_slide_cancelled = false
 	player.change_animation_set("jump")
-	player.can_double_jump = player.current_armor.has_double_jump
+	player.restore_air_jump(player.current_armor.has_double_jump)
 	ArmorManager.on_player_landed()
 
 	# CORREÇÃO: damp_horizontal UMA VEZ na entrada, não todo frame no update.

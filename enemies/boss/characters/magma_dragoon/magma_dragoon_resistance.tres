@@ -9,8 +9,8 @@ entries = {
 "buster_charge_lv2": 2,
 "buster_charge_lv3": 4,
 "buster_plasma": 6,
-"contact": 3,
-"eletric": 4,
+"contact": 4,
+"electric": 6,
 "fire": 2,
 "ice": 8,
 "saber": 3

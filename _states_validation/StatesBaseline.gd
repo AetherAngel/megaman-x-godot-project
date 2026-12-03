@@ -59,7 +59,7 @@ const TRACE_PREFIXES: Array[String] = ["EVT|", "ACT|", "END|", "DAT|"]
 const LOOPING_ANIMS: Array[String] = ["idle", "walk", "run", "fall", "hover"]
 const ALL_ANIMS: Array[String] = ["idle", "walk", "run", "fall", "hover", "jump", "jumptoidle",
 		"land", "dash", "airdash", "wallkick", "wallslide", "shoot", "equip", "attack1", "unequip", "technique"]
-const ACTIONS: Array[String] = ["move_left", "move_right", "jump", "shoot", "dash", "move_up", "move_down"]
+const ACTIONS: Array[String] = ["move_left", "move_right", "jump", "shoot", "dash", "move_up", "move_down", "special_weapon"]
 
 
 # ============================================================
@@ -164,6 +164,23 @@ class ScriptedIntent extends PlayerIntent:
 	func wants_dash() -> bool: return dash
 	func wants_attack() -> bool: return attack
 	func wants_special_weapon() -> bool: return special
+
+
+## Entrada falsa para testar o TechniqueResolver sem simulação (B12b): o que foi apertado e o que está segurado.
+class FakeInput extends RefCounted:
+	var just: Array[String] = []
+	var held: Array[String] = []
+
+	func action_just_pressed(action: String) -> bool:
+		return just.has(action)
+
+	func action_held(action: String) -> bool:
+		return held.has(action)
+
+
+## Fonte de flags falsa (requires_flag): uma variável booleana, como o can_double_jump do Player.
+class FakeFlags extends RefCounted:
+	var can_double_jump: bool = true
 
 
 ## Alvo falso da hitbox (B12): registra o que o HitBus entrega a take_damage(), como Boss/Enemy.
@@ -330,18 +347,24 @@ func _make_character(char_id: String) -> PlayerCharacterData:
 	return c
 
 
-func _make_armor(flags: Dictionary, techniques: Array = []) -> ArmorData:
+func _make_armor(flags: Dictionary, techniques: Array = [], lists: Dictionary = {}) -> ArmorData:
 	var a := ArmorData.new()
 	a.has_air_dash = bool(flags.get("air_dash", true))
 	a.has_double_jump = bool(flags.get("double_jump", false))
 	a.can_wall_kick = bool(flags.get("wall_kick", true))
 	for t in techniques:
 		a.ground_techniques.append(t)
+	for t in lists.get("air", []):
+		a.air_techniques.append(t)
+	for t in lists.get("dash", []):
+		a.dash_techniques.append(t)
+	for t in lists.get("wall", []):
+		a.wall_techniques.append(t)
 	return a
 
 
 ## Monta o FakePlayer com os States REAIS da player.tscn (exports já configurados na cena).
-func _build_player(char_id: String, armor_flags: Dictionary, techniques: Array = [], tech_timeout: float = 3.0) -> FakePlayer:
+func _build_player(char_id: String, armor_flags: Dictionary, techniques: Array = [], tech_timeout: float = 3.0, lists: Dictionary = {}) -> FakePlayer:
 	var scene: PackedScene = load("res://player/player.tscn")
 	var real: Node = scene.instantiate()
 
@@ -404,13 +427,21 @@ func _build_player(char_id: String, armor_flags: Dictionary, techniques: Array =
 	p.add_child(sm)
 	var real_sm: Node = real.get_node("StateMachine")
 	for c in real_sm.get_children():
+		# Os nós de técnica da cena real carregam dado e arte REAIS (que o harness não tem): ficam de fora.
+		# Só entram os TechniqueState sintéticos que o cenário monta (ver mais abaixo).
+		var script_of_c: Script = c.get_script() as Script
+		if script_of_c != null and script_of_c.resource_path == TECH_PATH_STATE:
+			continue
 		real_sm.remove_child(c)
 		c.owner = null    # o owner apontava para a raiz da cena instanciada (descartada)
 		sm.add_child(c)
 	real.free()
 
 	# B12: um TechniqueState por técnica, com o nome igual ao target_state (como o Daniel faz na player.tscn).
-	for t in techniques:
+	var all_techniques: Array = techniques.duplicate()
+	for key in lists:
+		all_techniques.append_array(lists[key])
+	for t in all_techniques:
 		var node: Node = (load(TECH_PATH_STATE) as GDScript).new()
 		node.name = StringName((t as TechniqueData).input.target_state)
 		node.set("technique", t)
@@ -427,7 +458,7 @@ func _build_player(char_id: String, armor_flags: Dictionary, techniques: Array =
 
 	p.sink = _sink
 	p.current_character = _make_character(char_id)
-	p.current_armor = _make_armor(armor_flags, techniques)
+	p.current_armor = _make_armor(armor_flags, techniques, lists)
 	return p
 
 
@@ -519,7 +550,7 @@ func _sim(spec: Dictionary) -> FakePlayer:
 		_release(a)
 
 	_world = _new_world()
-	var h: FakePlayer = _build_player(char_id, spec.get("armor", {}), spec.get("techniques", []), float(spec.get("tech_timeout", 3.0)))
+	var h: FakePlayer = _build_player(char_id, spec.get("armor", {}), spec.get("techniques", []), float(spec.get("tech_timeout", 3.0)), spec.get("tech_lists", {}))
 	_world.add_child(h)
 	h.global_position = Vector2(0.0, FLOOR_Y - FEET - height)
 
@@ -711,6 +742,32 @@ func _run_all() -> void:
 		await _scenario("NEW_technique_safety_timeout", "NEW", _tech_safety_timeout)
 	else:
 		print("STATES harness — nota: esta árvore é anterior ao B12 (sem TechniqueState); cenários NEW das técnicas ignorados.")
+
+	# -- Resolução e contexto das técnicas (B12b) ---------------------------------------------------
+	if ResourceLoader.exists(PATH_RESOLVER):
+		await _scenario("NEW_resolver_matrix_and_order_independence", "NEW", _t_resolver_matrix)
+		await _scenario("NEW_resolver_specificity_rules", "NEW", _t_resolver_specificity)
+		await _scenario("NEW_resolver_requirements", "NEW", _t_resolver_requirements)
+		await _scenario("NEW_context_states_publish_tags", "NEW", _t_states_publish_tags)
+		await _scenario("NEW_context_air_jump_mark", "NEW", _t_air_jump_mark)
+		await _scenario("NEW_context_idle_fires_when_idle", "NEW", _t_ctx_idle_fires)
+		await _scenario("NEW_context_idle_blocked_while_running", "NEW", _t_ctx_idle_blocked_running)
+		await _scenario("NEW_context_matrix_plain_special", "NEW", _t_ctx_matrix.bind(false, false))
+		await _scenario("NEW_context_matrix_plain_special_reversed", "NEW", _t_ctx_matrix.bind(false, true))
+		await _scenario("NEW_context_matrix_up_special", "NEW", _t_ctx_matrix.bind(true, false))
+		await _scenario("NEW_context_matrix_up_special_reversed", "NEW", _t_ctx_matrix.bind(true, true))
+		await _scenario("NEW_context_air_jump_first_jump", "NEW", _t_air_first_jump)
+		await _scenario("NEW_context_air_jump_second_jump", "NEW", _t_air_second_jump)
+		await _scenario("NEW_context_air_jump_mark_resets_on_landing", "NEW", _t_air_mark_resets)
+		await _scenario("NEW_context_falling_only_in_fall", "NEW", _t_ctx_falling)
+		await _scenario("NEW_context_dash_while_dashing", "NEW", _t_ctx_dash)
+		await _scenario("NEW_context_dash_tag_not_in_idle", "NEW", _t_ctx_dash_not_from_idle)
+		await _scenario("NEW_flag_legacy_meaning_kept", "NEW", _t_flag_legacy)
+		await _scenario("CHK_audit_pools", "CHK", _audit_pools)
+		await _scenario("CHK_audit_tags_and_damage", "CHK", _audit_tags_and_damage)
+		await _scenario("CHK_contract_zero_techniques", "CHK", _audit_zero_contract)
+	else:
+		print("STATES harness — nota: esta árvore é anterior ao B12b (sem TechniqueResolver); cenários de resolução e contexto ignorados.")
 
 	await _scenario("CHK_determinism_a", "CHK", _spec_run.bind(_spec_idle_run_idle()))
 	await _scenario("CHK_determinism_b", "CHK", _spec_run.bind(_spec_idle_run_idle()))
@@ -983,6 +1040,10 @@ const TECH_DAMAGE: float = 12.5
 const TECH_PATH_STATE: String = "res://player/states/TechniqueState.gd"
 const TECH_PATH_EXEC: String = "res://player/data/skilltree/AttackExecution.gd"
 const TECH_PATH_CUE: String = "res://systems/hitbox/HitboxCue.gd"
+const PATH_RESOLVER: String = "res://player/TechniqueResolver.gd"
+const PATH_PLAYER_CONTEXT: String = "res://player/PlayerContext.gd"
+const PATH_CONTEXTS: String = "res://player/Contexts.gd"
+const SPECIAL: String = "special_weapon"
 
 
 ## Alvo falso na layer 8 (enemy): registra o que o HitBus entrega a take_damage().
@@ -1016,14 +1077,23 @@ func _tech_hitbox(duration: int) -> HitboxDef:
 
 
 ## Uma técnica: input "ataque + modifiers" e, opcionalmente, a execução (animação + cues).
-func _make_tech(state_name: String, modifiers: Array, cue_frames: Array, with_execution: bool = true) -> TechniqueData:
+func _make_tech(state_name: String, modifiers: Array, cue_frames: Array, with_execution: bool = true,
+		action: String = "shoot", context: Array = [], flag: String = "", flag_value: bool = true,
+		any_modifier: bool = false, tech_id: String = "") -> TechniqueData:
 	var data := TechniqueData.new()
 	var inp := InputTechnique.new()
-	inp.action = "shoot"
+	inp.action = action
 	inp.modifiers.assign(modifiers)
+	inp.any_modifier = any_modifier
+	inp.requires_flag = flag
+	inp.flag_value = flag_value
 	inp.target_state = state_name
+	if not context.is_empty():
+		var rc: Array = inp.get("required_context")   # por get(): o campo só existe a partir do B12b
+		rc.assign(context)
 	data.input = inp
 	data.unlocked = true
+	data.Tech_ID = tech_id
 	if with_execution:
 		var ex: Resource = (load(TECH_PATH_EXEC) as GDScript).new()
 		ex.set("animation_set", TECH_SET)
@@ -1197,6 +1267,419 @@ func _tech_safety_timeout() -> void:
 	var n: int = _tl_ticks_in(TECH_STATE_A)
 	_expect("NEW_technique/safety_timeout/leaves_at_limit", n >= limit - 3 and n <= limit + 6, "durou %d ticks (limite=%d)" % [n, limit])
 	_expect("NEW_technique/safety_timeout/ends_in_idle", _tl_final() == "Idle", str(_tl))
+
+
+# ============================================================
+# Resolução e contexto das técnicas (B12b)
+# ============================================================
+# Parte 1: o TechniqueResolver sozinho (sem simulação), com entrada e contexto falsos.
+# Parte 2: os States reais publicando contextos e o resolvedor ligado ao _check_techniques.
+# Parte 3: auditoria dos DADOS REAIS do projeto (listas das armaduras e técnicas).
+# Tudo é montado por load()/set() para o harness continuar rodando em árvores anteriores ao B12b.
+
+func _mk(id: String, mods: Array, ctx: Array = [], any_modifier: bool = false, flag: String = "", flag_value: bool = true) -> TechniqueData:
+	return _make_tech("S_" + id, mods, [], false, SPECIAL, ctx, flag, flag_value, any_modifier, id)
+
+
+## Roda o resolvedor com entrada e contexto falsos. Devolve a técnica (ou null).
+func _resolve(pool: Array, just: Array, held: Array, tags: Array, flags: Object = null) -> Variant:
+	var inp := FakeInput.new()
+	inp.just.assign(just)
+	inp.held.assign(held)
+	var resolver: GDScript = load(PATH_RESOLVER)
+	var ctx_script: GDScript = load(PATH_PLAYER_CONTEXT)
+	return resolver.resolve(pool, inp, ctx_script.from(tags, flags))
+
+
+func _winner_id(pool: Array, held: Array, tags: Array) -> String:
+	var w: Variant = _resolve(pool, [SPECIAL], held, tags)
+	return String(w.Tech_ID) if w != null else ""
+
+
+func _permutations(items: Array) -> Array:
+	if items.size() <= 1:
+		return [items.duplicate()]
+	var out: Array = []
+	for i in items.size():
+		var rest: Array = items.duplicate()
+		var head: Variant = rest.pop_at(i)
+		for tail in _permutations(rest):
+			out.append([head] + tail)
+	return out
+
+
+## Detalhe sem espaço sobrando: vazio se não há nada a listar, senão " a; b".
+func _tail(items: Array) -> String:
+	return "" if items.is_empty() else " " + "; ".join(items)
+
+
+func _tl_tick(state: String) -> int:
+	for e in _tl:
+		if e[1] == state:
+			return int(e[0])
+	return -1
+
+
+## Raijingeki (parado), Ryuenjin (Cima), Raikousen (Esq. ou Dir.) e Hyouretsuzan (Baixo, no ar).
+func _matrix_pool() -> Array:
+	return [
+		_mk("R", [], ["idle"]),
+		_mk("Y", ["move_up"], ["grounded"]),
+		_mk("K", ["move_left", "move_right"], ["grounded"], true),
+		_mk("H", ["move_down"], ["airborne"]),
+	]
+
+
+func _t_resolver_matrix() -> void:
+	var cases: Array = [
+		[[], ["idle", "grounded"], "R"],                       # especial parado: Raijingeki
+		[["move_up"], ["idle", "grounded"], "Y"],              # especial + Cima parado: Ryuenjin
+		[[], ["run", "grounded"], ""],                         # correndo: o Raijingeki exige idle
+		[["move_up"], ["run", "grounded"], "Y"],
+		[["move_right"], ["run", "grounded"], "K"],            # grupo OR (Esq. ou Dir.)
+		[["move_down"], ["falling", "airborne"], "H"],
+		[["move_up"], ["falling", "airborne"], ""],            # Cima no ar: ninguém
+		[[], ["falling", "airborne"], ""],
+	]
+	var pool: Array = _matrix_pool()
+	var wrong: Array[String] = []
+	for c in cases:
+		var got: String = _winner_id(pool, c[0], c[1])
+		if got != c[2]:
+			wrong.append("held=%s ctx=%s esperado='%s' obtido='%s'" % [str(c[0]), str(c[1]), c[2], got])
+	_expect("NEW_resolver/matrix/expected_winner_per_case", wrong.is_empty(), "; ".join(wrong) if not wrong.is_empty() else "casos=%d" % cases.size())
+	var perms: Array = _permutations(pool)
+	var divergent: int = 0
+	for perm in perms:
+		for c in cases:
+			if _winner_id(perm, c[0], c[1]) != c[2]:
+				divergent += 1
+	_expect("NEW_resolver/matrix/order_independent_in_every_permutation", divergent == 0,
+		"permutações=%d casos=%d divergências=%d" % [perms.size(), cases.size(), divergent])
+	_expect("NEW_resolver/matrix/nothing_when_the_action_is_not_pressed", _resolve(pool, [], [], ["idle", "grounded"]) == null)
+
+
+func _t_resolver_specificity() -> void:
+	(load(PATH_RESOLVER) as GDScript).reset_warnings()
+	var up_only: TechniqueData = _mk("A", ["move_up"])
+	var plain: TechniqueData = _mk("B", [])
+	_expect("NEW_resolver/specificity/more_modifiers_wins_in_both_orders",
+		_winner_id([up_only, plain], ["move_up"], []) == "A" and _winner_id([plain, up_only], ["move_up"], []) == "A")
+	var and_two: TechniqueData = _mk("C", ["move_up", "move_right"])
+	var or_one: TechniqueData = _mk("D", ["move_left", "move_right", "move_down"], [], true)   # 3 opções, mas o grupo conta 1
+	var held: Array = ["move_up", "move_right", "move_left"]
+	_expect("NEW_resolver/specificity/and_group_beats_or_group",
+		_winner_id([and_two, or_one], held, []) == "C" and _winner_id([or_one, and_two], held, []) == "C")
+	var grounded_up: TechniqueData = _mk("E", ["move_up"], ["grounded"])
+	var idle_up: TechniqueData = _mk("F", ["move_up"], ["grounded", "idle"])
+	_expect("NEW_resolver/specificity/more_context_wins_on_equal_modifiers",
+		_winner_id([grounded_up, idle_up], ["move_up"], ["grounded", "idle"]) == "F"
+		and _winner_id([idle_up, grounded_up], ["move_up"], ["grounded", "idle"]) == "F"
+		and _winner_id([idle_up, grounded_up], ["move_up"], ["grounded", "run"]) == "E")
+	var locked: TechniqueData = _mk("G", [])
+	locked.unlocked = false
+	_expect("NEW_resolver/specificity/locked_technique_is_ignored",
+		_winner_id([locked], [], []) == "" and _winner_id([locked, plain], [], []) == "B")
+	var t1: TechniqueData = _mk("T1", ["move_up"])
+	var t2: TechniqueData = _mk("T2", ["move_up"])
+	_expect("NEW_resolver/specificity/total_tie_is_deterministic_and_reported",
+		_winner_id([t1, t2], ["move_up"], []) == "T1" and _winner_id([t2, t1], ["move_up"], []) == "T1"
+		and (load(PATH_RESOLVER) as GDScript).has_warned("tie:"))
+
+
+func _t_resolver_requirements() -> void:
+	var resolver: GDScript = load(PATH_RESOLVER)
+	resolver.reset_warnings()
+	var needs_idle: TechniqueData = _mk("N", [], ["idle"])
+	_expect("NEW_resolver/requirements/context_must_hold",
+		_winner_id([needs_idle], [], ["idle"]) == "N" and _winner_id([needs_idle], [], ["run"]) == "")
+	var typo: TechniqueData = _mk("U", [], ["idel"])
+	_expect("NEW_resolver/requirements/unknown_tag_never_fires_and_warns",
+		_winner_id([typo], [], ["idel"]) == "" and resolver.has_warned("tag:idel"))
+	var flags := FakeFlags.new()   # can_double_jump = true
+	var wants_false: TechniqueData = _mk("W", [], [], false, "can_double_jump", false)
+	var wants_true: TechniqueData = _mk("V", [], [], false, "can_double_jump", true)
+	var r1: Variant = _resolve([wants_false], [SPECIAL], [], [], flags)
+	var r2: Variant = _resolve([wants_true], [SPECIAL], [], [], flags)
+	_expect("NEW_resolver/requirements/existing_flag_keeps_its_old_meaning", r1 == null and r2 != null and r2.Tech_ID == "V")
+	var missing: TechniqueData = _mk("M", [], [], false, "idle", true)
+	_expect("NEW_resolver/requirements/missing_flag_never_fires_and_warns",
+		_resolve([missing], [SPECIAL], [], [], flags) == null and resolver.has_warned("flag:idle"))
+	_expect("NEW_resolver/requirements/no_requirement_always_holds", _winner_id([_mk("Z", [])], [], []) == "Z")
+
+
+## Cada State de movimento descreve a si mesmo; os demais não publicam nada.
+func _t_states_publish_tags() -> void:
+	var h: FakePlayer = await _sim({"ticks": 2})
+	var expected: Dictionary = {
+		"Idle": ["idle", "grounded"], "Run": ["run", "grounded"], "Jump": ["jumping", "airborne"],
+		"Fall": ["falling", "airborne"], "Dash": ["dash", "grounded"], "AirDash": ["air_dash", "airborne"],
+		"WallSlide": ["wall_slide", "airborne"], "Land": [], "Hover": [], "WallKick": [], "SaberAttack": [],
+	}
+	var wrong: Array[String] = []
+	for n in expected:
+		var got: Array = []
+		for t in h.state_machine.states[n].contexts():
+			got.append(String(t))
+		if got != expected[n]:
+			wrong.append("%s esperado=%s obtido=%s" % [n, str(expected[n]), str(got)])
+	_expect("NEW_context/states/each_state_publishes_its_own_tags", wrong.is_empty(), "; ".join(wrong) if not wrong.is_empty() else "states=%d" % expected.size())
+
+
+## A marca do pulo aéreo nasce, cresce e zera num lugar só, e não é enganada por armadura sem double jump.
+func _t_air_jump_mark() -> void:
+	var h: FakePlayer = await _sim({"ticks": 2, "char": "Zero"})
+	var ctx_script: GDScript = load(PATH_PLAYER_CONTEXT)
+	var tag: StringName = &"air_jump_used"
+	h.can_double_jump = false   # armadura SEM double jump: já nasce falso
+	_expect("NEW_context/air_jump_mark/not_fooled_by_an_armor_without_double_jump", h.air_jumps_used == 0 and not ctx_script.of(h).has(tag))
+	h.can_double_jump = true
+	h.consume_air_jump()
+	_expect("NEW_context/air_jump_mark/consuming_marks_the_flight", h.air_jumps_used == 1 and not h.can_double_jump and ctx_script.of(h).has(tag))
+	h.restore_air_jump(true)
+	_expect("NEW_context/air_jump_mark/restoring_clears_the_mark", h.air_jumps_used == 0 and h.can_double_jump and not ctx_script.of(h).has(tag))
+
+
+## Aperta o botão especial no tick `at`, com um modifier opcional segurado por 3 ticks.
+func _special_press(at: int, modifier: String = "") -> Array:
+	var ev: Array = [[at, "press", SPECIAL], [at + 1, "release", SPECIAL]]
+	if modifier != "":
+		ev.append_array([[at, "press", modifier], [at + 3, "release", modifier]])
+	return ev
+
+
+func _ctx_tech(state_name: String, ctx: Array, mods: Array = [], id: String = "") -> TechniqueData:
+	return _make_tech(state_name, mods, [0], true, SPECIAL, ctx, "", true, false, id)
+
+
+func _t_ctx_idle_fires() -> void:
+	await _sim(_tech_spec({"ticks": 60, "events": _special_press(5),
+		"techniques": [_ctx_tech(TECH_STATE_A, ["idle"])]}))
+	_expect("NEW_context/idle/fires_when_idle", _tl_has(TECH_STATE_A), str(_tl))
+
+
+func _t_ctx_idle_blocked_running() -> void:
+	var ev: Array = [[2, "press", "move_right"]]
+	ev.append_array(_special_press(12))
+	ev.append([40, "release", "move_right"])
+	await _sim(_tech_spec({"ticks": 60, "events": ev, "techniques": [_ctx_tech(TECH_STATE_A, ["idle"])]}))
+	_expect("NEW_context/idle/blocked_while_running", _tl_has("Run") and not _tl_has(TECH_STATE_A), str(_tl))
+
+
+## O seu caso: no chão, "especial" dá Raijingeki e "especial + Cima" dá Ryuenjin, em qualquer ordem da lista.
+func _t_ctx_matrix(with_up: bool, reversed: bool) -> void:
+	var pool: Array = [_ctx_tech("Raijingeki", ["idle"]), _ctx_tech("Ryuenjin", ["grounded"], ["move_up"])]
+	if reversed:
+		pool.reverse()
+	await _sim(_tech_spec({"ticks": 60, "events": _special_press(5, "move_up" if with_up else ""), "techniques": pool}))
+	var want: String = "Ryuenjin" if with_up else "Raijingeki"
+	var other: String = "Raijingeki" if with_up else "Ryuenjin"
+	_expect("NEW_context/matrix/%s%s/the_requested_technique_runs" % ["up" if with_up else "plain", "_reversed" if reversed else ""],
+		_tl_has(want) and not _tl_has(other), str(_tl))
+
+
+func _air_spec(extra: Dictionary) -> Dictionary:
+	var spec: Dictionary = {"char": "Zero", "ticks": 100, "armor": {"double_jump": true}, "techniques": [],
+		"setup": func(h: FakePlayer) -> void: h.can_double_jump = true}   # (o Land.enter é quem habilita no jogo)
+	spec.merge(extra, true)
+	return spec
+
+
+func _air_tech() -> TechniqueData:
+	return _ctx_tech("TechAir", ["air_jump_used"])
+
+
+func _t_air_first_jump() -> void:
+	var ev: Array = [[5, "press", "jump"], [8, "release", "jump"]]
+	ev.append_array(_special_press(14))
+	await _sim(_air_spec({"events": ev, "tech_lists": {"air": [_air_tech()]}}))
+	_expect("NEW_context/air_jump/first_jump_does_not_fire", _tl_has("Jump") and not _tl_has("TechAir"), str(_tl))
+
+
+func _t_air_second_jump() -> void:
+	var ev: Array = [[5, "press", "jump"], [8, "release", "jump"], [15, "press", "jump"], [18, "release", "jump"]]
+	ev.append_array(_special_press(24))
+	await _sim(_air_spec({"events": ev, "tech_lists": {"air": [_air_tech()]}}))
+	_expect("NEW_context/air_jump/second_jump_fires", _tl_has("TechAir"), str(_tl))
+
+
+## Depois de pousar a marca zera: um NOVO primeiro pulo não dispara a técnica do segundo.
+## (A linha do tempo só registra troca de NOME de State: o segundo pulo, Jump -> Jump, não aparece nela;
+## por isso a marca é medida diretamente.)
+func _t_air_mark_resets() -> void:
+	var out: Dictionary = {}
+	var ev: Array = [[5, "press", "jump"], [8, "release", "jump"], [15, "press", "jump"], [18, "release", "jump"]]
+	ev.append([30, "do", func(h: FakePlayer) -> void: out["used_in_first_flight"] = h.air_jumps_used])
+	ev.append([120, "do", func(h: FakePlayer) -> void: out["after_landing"] = h.air_jumps_used])
+	ev.append_array([[150, "press", "jump"], [153, "release", "jump"]])
+	ev.append([158, "do", func(h: FakePlayer) -> void: out["second_flight"] = h.air_jumps_used])
+	ev.append_array(_special_press(160))
+	await _sim(_air_spec({"ticks": 200, "events": ev, "tech_lists": {"air": [_air_tech()]}}))
+	_expect("NEW_context/air_jump/mark_is_set_in_the_flight_and_cleared_by_landing",
+		int(out.get("used_in_first_flight", -1)) == 1 and int(out.get("after_landing", -1)) == 0 and int(out.get("second_flight", -1)) == 0, str(out))
+	_expect("NEW_context/air_jump/new_first_jump_does_not_fire", _tl_has("Land") and _tl_has("Jump") and not _tl_has("TechAir"), str(_tl))
+
+
+## "Caindo": a técnica só vale no State Fall (e o Fall passou a consultar a lista aérea).
+func _t_ctx_falling() -> void:
+	var ev: Array = [[5, "press", "jump"], [20, "release", "jump"]]
+	ev.append_array(_special_press(12))   # subindo (Jump): não vale
+	ev.append_array(_special_press(40))   # caindo (Fall): vale
+	await _sim(_air_spec({"ticks": 70, "events": ev,
+		"tech_lists": {"air": [_ctx_tech("TechFall", ["falling"])]}}))
+	var fall_tick: int = _tl_tick("Fall")
+	var tech_tick: int = _tl_tick("TechFall")
+	_expect("NEW_context/falling/fires_only_while_falling", fall_tick > 0 and tech_tick > fall_tick, "Fall em %d, TechFall em %d" % [fall_tick, tech_tick])
+
+
+func _t_ctx_dash() -> void:
+	var ev: Array = [[5, "press", "dash"], [6, "release", "dash"]]
+	ev.append_array(_special_press(12))
+	await _sim(_tech_spec({"ticks": 70, "events": ev, "techniques": [],
+		"tech_lists": {"dash": [_ctx_tech("TechDash", ["dash"])]}}))
+	_expect("NEW_context/dash/fires_while_dashing", _tl_has("Dash") and _tl_has("TechDash"), str(_tl))
+
+
+func _t_ctx_dash_not_from_idle() -> void:
+	await _sim(_tech_spec({"ticks": 40, "events": _special_press(5),
+		"techniques": [_ctx_tech("TechDash", ["dash"])]}))
+	_expect("NEW_context/dash/tag_never_holds_in_idle", not _tl_has("TechDash"), str(_tl))
+
+
+## requires_flag continua com o significado antigo (Mikazukizan: can_double_jump == false, no ar).
+func _t_flag_legacy() -> void:
+	var legacy: TechniqueData = _make_tech("TechFlag", [], [0], true, SPECIAL, [], "can_double_jump", false, false, "L")
+	var ev: Array = [[5, "press", "jump"], [8, "release", "jump"]]
+	ev.append_array(_special_press(10))   # ainda pode pular de novo (flag true): não vale
+	ev.append_array([[15, "press", "jump"], [18, "release", "jump"]])
+	ev.append_array(_special_press(24))   # pulo aéreo gasto (flag false): vale
+	await _sim(_air_spec({"events": ev, "tech_lists": {"air": [legacy]}}))
+	var fired: int = _tl_tick("TechFlag")
+	_expect("NEW_flag/legacy/fires_only_after_the_air_jump_is_spent", fired > 15, "TechFlag em %d" % fired)
+
+
+# ── Auditoria dos DADOS REAIS (res://player/data) ─────────────
+
+func _scan_tres(dir_path: String, out: Array[String]) -> void:
+	var d := DirAccess.open(dir_path)
+	if d == null:
+		return
+	d.list_dir_begin()
+	var entry: String = d.get_next()
+	while entry != "":
+		if not entry.begins_with("."):
+			var full: String = dir_path.path_join(entry)
+			if d.current_is_dir():
+				_scan_tres(full, out)
+			elif entry.ends_with(".tres"):
+				out.append(full)
+		entry = d.get_next()
+	d.list_dir_end()
+
+
+func _load_all(dir_path: String, base_class: String) -> Array:
+	var paths: Array[String] = []
+	_scan_tres(dir_path, paths)
+	paths.sort()
+	var out: Array = []
+	for p in paths:
+		var r: Resource = load(p)
+		if r != null and r.get_script() != null and (r.get_script() as Script).get_global_name() == StringName(base_class):
+			out.append(r)
+	return out
+
+
+## Duas técnicas da MESMA lista com o mesmo pedido (ação, modifiers e requisitos) são ambíguas.
+func _audit_pools() -> void:
+	var resolver: GDScript = load(PATH_RESOLVER)
+	var armors: Array = _load_all("res://player/data/armors", "ArmorData")
+	var clashes: Array[String] = []
+	var pools: int = 0
+	for a in armors:
+		for pool_name in ["ground_techniques", "air_techniques", "dash_techniques", "wall_techniques"]:
+			var seen: Dictionary = {}
+			var lst: Array = a.get(pool_name)
+			if lst.is_empty():
+				continue
+			pools += 1
+			for t in lst:
+				if t == null or t.input == null or not t.unlocked:
+					continue
+				var sig: String = resolver.signature(t.input)
+				if seen.has(sig):
+					clashes.append("%s/%s: '%s' e '%s' pedem o mesmo (%s)" % [(a as Resource).resource_path.get_file(), pool_name, seen[sig], t.Tech_ID, sig])
+				else:
+					seen[sig] = t.Tech_ID
+	_expect("CHK/audit/no_two_techniques_of_a_list_ask_the_same_thing", clashes.is_empty() and armors.size() > 0,
+		"armaduras=%d listas=%d%s" % [armors.size(), pools, _tail(clashes)])
+
+
+## O comportamento combinado, medido nos DADOS REAIS (normal_zero.tres): no chão, "especial" parado dá
+## Raijingeki, "especial + Cima" dá Ryuenjin, correndo só o Ryuenjin responde, e o ataque básico (shoot)
+## nunca é roubado por uma técnica. No ar, "especial + Baixo" dá Hyouretsuzan. Em qualquer ordem da lista.
+func _winner_state(pool: Array, just: Array, held: Array, tags: Array) -> String:
+	var w: Variant = _resolve(pool, just, held, tags)
+	return String(w.input.target_state) if w != null else ""
+
+
+func _audit_zero_contract() -> void:
+	var armor: Resource = load("res://player/data/armors/normal_zero.tres")
+	var ground: Array = Array(armor.get("ground_techniques"))
+	var air: Array = Array(armor.get("air_techniques"))
+	var idle: Array = ["idle", "grounded"]
+	var run: Array = ["run", "grounded"]
+	var cases: Array = [
+		[[SPECIAL], [], idle, "Raijingeki"],
+		[[SPECIAL], ["move_up"], idle, "Ryuenjin"],
+		[[SPECIAL], [], run, ""],
+		[[SPECIAL], ["move_up"], run, "Ryuenjin"],
+		[["shoot"], [], idle, ""],
+		[["shoot"], ["move_up"], idle, ""],
+	]
+	var wrong: Array[String] = []
+	for order in [ground, ground.duplicate()]:
+		if order != ground:
+			order.reverse()
+		for c in cases:
+			var got: String = _winner_state(order, c[0], c[1], c[2])
+			if got != c[3]:
+				wrong.append("ground%s just=%s held=%s ctx=%s esperado='%s' obtido='%s'" % [
+					"(invertida)" if order != ground else "", str(c[0]), str(c[1]), str(c[2]), c[3], got])
+	_expect("CHK/contract/zero_ground_pool_special_rules_in_any_list_order", wrong.is_empty() and ground.size() >= 2,
+		"técnicas=%d casos=%d%s" % [ground.size(), cases.size(), _tail(wrong)])
+	var air_cases: Array = [
+		[[SPECIAL], ["move_down"], ["jumping", "airborne"], "Hyouretsuzan"],
+		[[SPECIAL], ["move_down"], ["falling", "airborne"], "Hyouretsuzan"],
+		[[SPECIAL], [], ["falling", "airborne"], ""],
+	]
+	var air_wrong: Array[String] = []
+	for c in air_cases:
+		var got: String = _winner_state(air, c[0], c[1], c[2])
+		if got != c[3]:
+			air_wrong.append("ar just=%s held=%s ctx=%s esperado='%s' obtido='%s'" % [str(c[0]), str(c[1]), str(c[2]), c[3], got])
+	_expect("CHK/contract/zero_air_pool_special_down_gives_hyouretsuzan", air_wrong.is_empty() and air.size() >= 1,
+		"técnicas=%d casos=%d%s" % [air.size(), air_cases.size(), _tail(air_wrong)])
+
+
+func _audit_tags_and_damage() -> void:
+	var all_tags: Array = (load(PATH_CONTEXTS) as GDScript).get_script_constant_map()["ALL"]
+	var types: Array = (load("res://systems/damage/DamageType.gd") as GDScript).get_script_constant_map().values()
+	var techs: Array = _load_all("res://player/data/skilltree", "TechniqueData")
+	var bad_tags: Array[String] = []
+	var bad_types: Array[String] = []
+	for t in techs:
+		if t.input != null:
+			for tag in t.input.required_context:
+				if not all_tags.has(tag):
+					bad_tags.append("%s: '%s'" % [String(t.Tech_ID), String(tag)])
+		var ex: Resource = t.get("execution")
+		if ex != null:
+			for cue in ex.get("cues"):
+				if cue != null and cue.hitbox != null and cue.hitbox.profile != null and not types.has(cue.hitbox.profile.damage_type_id):
+					bad_types.append("%s: tipo '%s' não existe em DamageType" % [String(t.Tech_ID), String(cue.hitbox.profile.damage_type_id)])
+	_expect("CHK/audit/every_required_context_exists_in_the_vocabulary", bad_tags.is_empty() and techs.size() > 0,
+		"técnicas=%d%s" % [techs.size(), _tail(bad_tags)])
+	_expect("CHK/audit/every_damage_type_exists", bad_types.is_empty(), "; ".join(bad_types) if not bad_types.is_empty() else "ok")
 
 
 func _spec_idle_run_idle() -> Dictionary:

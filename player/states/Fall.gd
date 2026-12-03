@@ -4,6 +4,10 @@ extends State
 # MMX: soltar a direção no ar deve desacelerar suavemente até parar.
 const AIR_FRICTION_ACCEL := 260.0
 
+func contexts() -> Array[StringName]:
+	return [Contexts.FALLING, Contexts.AIRBORNE]
+
+
 func enter() -> void:
 	print("falling")
 
@@ -50,7 +54,7 @@ func update(delta: float) -> void:
 
 	# ==================== INPUTS ====================
 	if InputManager.is_action_just_pressed("jump") and player.can_double_jump:
-		player.can_double_jump = false
+		player.consume_air_jump()
 		if player.current_armor.has_double_jump and not GameManager.current_player == "Zero":
 			player.set_vertical_speed(0.0)
 			player.state_machine.change_state("Hover")
@@ -58,6 +62,10 @@ func update(delta: float) -> void:
 			player.set_vertical_speed(player.jump_velocity * 0.75)
 			player.state_machine.change_state("Jump")
 		return
+
+	if player.current_character.default_weapon == "saber":
+		if _check_techniques(player.current_armor.air_techniques):
+			return
 
 	if ArmorManager.can_use_nova_strike():
 		var forward := InputManager.is_action_pressed("move_right") if player.facing_right \

@@ -4,6 +4,10 @@ extends State
 ## Este State chama visual_library.play_state() no próprio enter(): o StateMachine não repete.
 var manages_own_visuals: bool = true
 
+func contexts() -> Array[StringName]:
+	return [Contexts.RUN, Contexts.GROUNDED]
+
+
 func enter() -> void:
 	player.dash_jump_eligible    = false
 	player.is_transitioning_walk = true

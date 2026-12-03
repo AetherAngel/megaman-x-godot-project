@@ -4,6 +4,10 @@ extends State
 var dash_buffer: float = 0.0
 const DASH_BUFFER_TIME := 0.35
 
+func contexts() -> Array[StringName]:
+	return [Contexts.JUMPING, Contexts.AIRBORNE]
+
+
 func enter() -> void:
 	dash_buffer = 0.0
 
@@ -40,7 +44,7 @@ func update(delta: float) -> void:
 			return
 
 	if InputManager.is_action_just_pressed("jump") and player.can_double_jump:
-		player.can_double_jump = false
+		player.consume_air_jump()
 		if player.current_armor.has_double_jump and not GameManager.current_player == "Zero":
 			player.set_vertical_speed(0.0)
 			player.state_machine.change_state("Hover")

@@ -1,18 +1,44 @@
 [gd_resource type="Resource" script_class="TechniqueData" format=3 uid="uid://bpff221kfiuy4"]
 
 [ext_resource type="Script" uid="uid://diwohgq2rp10m" path="res://systems/hitbox/HitboxCue.gd" id="1_g6lti"]
+[ext_resource type="Script" uid="uid://dyutx7vtwg61t" path="res://systems/hitbox/HitboxDef.gd" id="2_p0a0g"]
 [ext_resource type="Script" uid="uid://dy1c4md32eh42" path="res://player/data/skilltree/AttackExecution.gd" id="2_w6k7x"]
+[ext_resource type="Script" uid="uid://dlnumd7sjmamq" path="res://systems/damage/DamageProfile.gd" id="2_x5i1b"]
 [ext_resource type="Script" uid="uid://yucvqpka04di" path="res://player/data/skilltree/InputTechnique.gd" id="3_p0a0g"]
 [ext_resource type="Script" uid="uid://d3hn4h6f71qhs" path="res://player/data/skilltree/TechniqueData.gd" id="4_x5i1b"]
+
+[sub_resource type="Resource" id="Resource_5uc8f"]
+script = ExtResource("2_x5i1b")
+damage = 6.0
+damage_type_id = &"fire"
+damage_tag = "fire"
+metadata/_custom_type_script = "uid://dlnumd7sjmamq"
+
+[sub_resource type="Resource" id="Resource_x5i1b"]
+script = ExtResource("2_p0a0g")
+id = &"RJ_Zero"
+size = Vector2(16, 24)
+offset = Vector2(15, -20)
+profile = SubResource("Resource_5uc8f")
+target_mask = 8
+metadata/_custom_type_script = "uid://dyutx7vtwg61t"
+
+[sub_resource type="Resource" id="Resource_ngtpy"]
+script = ExtResource("1_g6lti")
+start_frame = 2
+hitbox = SubResource("Resource_x5i1b")
+metadata/_custom_type_script = "uid://diwohgq2rp10m"
 
 [sub_resource type="Resource" id="Resource_237xx"]
 script = ExtResource("2_w6k7x")
 animation_set = "atk_ryuenjin"
 animation_name = &"ryuenjin"
+cues = Array[ExtResource("1_g6lti")]([SubResource("Resource_ngtpy")])
 metadata/_custom_type_script = "uid://dy1c4md32eh42"
 
 [sub_resource type="Resource" id="Resource_wpyo2"]
 script = ExtResource("3_p0a0g")
+action = "special_weapon"
 modifiers = Array[String](["move_up"])
 target_state = "Ryuenjin"
 metadata/_custom_type_script = "uid://yucvqpka04di"
@@ -24,4 +50,6 @@ damage_units = 4
 damage_type_id = &"fire"
 execution = SubResource("Resource_237xx")
 unlocked = true
+sfx_name = "fire_wave"
+sfx_volume = -10.0
 metadata/_custom_type_script = "uid://d3hn4h6f71qhs"

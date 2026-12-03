@@ -1,0 +1,1 @@
+diretório exclusivo para cenas do player, como vitória e eliminação.

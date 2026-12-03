@@ -12,6 +12,10 @@ const DASH_DURATION := 0.45
 @export var smoke_offset: Vector2 = Vector2.ZERO
 var _smoke_spawner: FXSpawner = null
 
+func contexts() -> Array[StringName]:
+	return [Contexts.DASH, Contexts.GROUNDED]
+
+
 func enter() -> void:
 
 	

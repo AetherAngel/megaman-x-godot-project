@@ -18,6 +18,10 @@ func update(_delta: float) -> void: pass
 ## Padrão: não. Só os States que se declaram resolvíveis sobrescrevem.
 func can_resolve(_intent: StringName) -> bool: return false
 
+## Quais CONTEXTOS (Contexts) este State representa AGORA? Cada State descreve a si mesmo, sem
+## saber dos outros: é o que as técnicas consultam em required_context. Padrão: nenhum.
+func contexts() -> Array[StringName]: return []
+
 ## Cede o controle ao contexto de movimento e deixa o novo State processar ESTE tick, para que o input
 ## que motivou a cessão (um pulo, um dash, um ataque) não se perca: Idle e Run só agem em just_pressed.
 ## Devolve true se houve troca.
@@ -39,35 +43,13 @@ func hand_over_to_movement(delta: float) -> bool:
 ##
 ## Técnicas com unlocked = false são ignoradas — o jogador precisa
 ## obtê-las (progressão) antes de conseguir executá-las.
+## Procura, entre as técnicas da lista, a que o jogador está pedindo AGORA e a executa.
+## Quem escolhe é o TechniqueResolver (input, contexto e especificidade): a ordem da lista não decide.
 func _check_techniques(techniques: Array[TechniqueData]) -> bool:
-	for data in techniques:
-		if not data.unlocked:
-			continue
-		var tech: InputTechnique = data.input
-		if not tech:
-			continue
-		if not InputManager.is_action_just_pressed(tech.action):
-			continue
-		if not _matches_modifiers(tech):
-			continue
-		if not tech.requires_flag.is_empty():
-			if player.get(tech.requires_flag) != tech.flag_value:
-				continue
-		player.state_machine.change_state(tech.target_state)
-		return true
-	return false
-
-
-func _matches_modifiers(tech: InputTechnique) -> bool:
-	if tech.modifiers.is_empty():
-		return true
-	if tech.any_modifier:
-		for mod in tech.modifiers:
-			if InputManager.is_action_pressed(mod):
-				return true
+	if techniques.is_empty():
 		return false
-	# AND — todos precisam estar pressionados
-	for mod in tech.modifiers:
-		if not InputManager.is_action_pressed(mod):
-			return false
+	var winner: TechniqueData = TechniqueResolver.resolve(techniques, player.intent, PlayerContext.of(player))
+	if winner == null:
+		return false
+	player.state_machine.change_state(winner.input.target_state)
 	return true

@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_k5pnx")
 action = "special_weapon"
+required_context = Array[StringName]([&"idle"])
 flag_value = false
 target_state = "Raijingeki"
 metadata/_custom_type_script = "uid://yucvqpka04di"

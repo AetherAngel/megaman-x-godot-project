@@ -4,6 +4,10 @@ var dash_time := 0.35
 var timer := 0.0
 
 
+func contexts() -> Array[StringName]:
+	return [Contexts.AIR_DASH, Contexts.AIRBORNE]
+
+
 func enter() -> void:
 	print ("AirDashing")
 	if not player.current_armor.has_air_dash or not player.can_air_dash:

@@ -6,9 +6,13 @@ const MIN_WALL_TIME: float = 0.01
 const ENTRY_GRACE: float = 0.01
 const COOLDOWN_TIME: float = 0.01
 
+func contexts() -> Array[StringName]:
+	return [Contexts.WALL_SLIDE, Contexts.AIRBORNE]
+
+
 func enter() -> void:
 	if GameManager.current_player == "Zero":
-		player.can_double_jump = true
+		player.restore_air_jump(true)
 	player.can_air_dash = true
 	wall_direction = 1 if player.facing_right else -1
 	time_on_wall = 0.0

@@ -1,5 +1,9 @@
 extends State
 
+func contexts() -> Array[StringName]:
+	return [Contexts.IDLE, Contexts.GROUNDED]
+
+
 func enter() -> void:
 	player.wall_slide_cancelled = false
 	player.horizontal_momentum = 0

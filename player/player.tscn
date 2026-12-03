@@ -184,19 +184,19 @@ metadata/_custom_type_script = "uid://di1kk7rbaqxvl"
 [node name="Victory" type="Node" parent="StateMachine" unique_id=870998138]
 script = ExtResource("25_art4l")
 
-[node name="Raijingeki" type="Node" parent="StateMachine" unique_id=757698629]
+[node name="Hyouretsuzan" type="Node" parent="StateMachine" unique_id=948168649]
 script = ExtResource("28_j55il")
-technique = ExtResource("29_hjies")
+technique = ExtResource("31_mmwog")
 metadata/_custom_type_script = "uid://du4coxixjgxls"
 
-[node name="Ryuenjin" type="Node" parent="StateMachine" unique_id=1329066436]
+[node name="Ryuenjin" type="Node" parent="StateMachine" unique_id=934526741]
 script = ExtResource("28_j55il")
 technique = ExtResource("30_hjies")
 metadata/_custom_type_script = "uid://du4coxixjgxls"
 
-[node name="Hyouretsuzan" type="Node" parent="StateMachine" unique_id=2145857841]
+[node name="Raijingeki" type="Node" parent="StateMachine" unique_id=1386489139]
 script = ExtResource("28_j55il")
-technique = ExtResource("31_mmwog")
+technique = ExtResource("29_hjies")
 metadata/_custom_type_script = "uid://du4coxixjgxls"
 
 [node name="CanvasLayer (HUD)" type="CanvasLayer" parent="." unique_id=1650312114]
